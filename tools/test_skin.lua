@@ -128,5 +128,25 @@ check(RF.QueuedCount() >= 1, "(a big drop queues)")
 RF.StopAll()
 RF.SetSkin("clean")
 
+-- 8. The time left is written on the timer bar
+local function tick(fr) fr.__scripts.OnUpdate(fr, 0.1) end
+RF.StopAll()
+roll(3200)                                  -- a 20 second roll
+f = RF.GetFrame(3200)
+check(f.timeText:GetText() == "20s", "a new roll shows its full time (" .. tostring(f.timeText:GetText()) .. ")")
+WOW.Advance(7.5)
+tick(f)
+check(f.timeText:GetText() == "13s", "it counts down, rounded up (" .. tostring(f.timeText:GetText()) .. ")")
+WOW.Advance(20)
+tick(f)
+check(f.timeText:GetText() == "0s", "it stops at zero (" .. tostring(f.timeText:GetText()) .. ")")
+RF.StopAll()
+WOW.FireEvent("START_LOOT_ROLL", 3201, 90000)
+INFO[3201] = { id = 7001, name = "Real Item", quality = 4, canNeed = true }
+RF.Start(3201, { texture = 135000, name = "Real Item", quality = 4, canNeed = true, canGreed = true }, GetLootRollItemLink(3201), 90000)
+f = RF.GetFrame(3201)
+check(f and f.timeText:GetText() == "1:30", "a long roll is written in minutes (" .. tostring(f and f.timeText:GetText()) .. ")")
+RF.StopAll()
+
 io.write(("%d checks, %d failures\n"):format(checks, failures))
 os.exit(failures == 0 and 0 or 1)

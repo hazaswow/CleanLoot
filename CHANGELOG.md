@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.2 (in progress)
+
+- The time left of a roll is written on its timer bar (seconds, or minutes and seconds for a long roll), in both skins.
+
 ## 1.8.1
 
 **A simpler /cll**

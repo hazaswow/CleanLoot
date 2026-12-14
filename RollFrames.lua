@@ -260,6 +260,17 @@ local function CreateRollButton(f, rollType)
     return b
 end
 
+-- The time left, written on the timer bar: "12s", or "1:05" from a minute on.
+-- The text only changes once a second.
+local function ShowTime(f, remaining)
+    local s = math.ceil(math.max(0, remaining))
+    local text = s >= 60 and ("%d:%02d"):format(math.floor(s / 60), s % 60) or (s .. "s")
+    if text ~= f.timeShown then
+        f.timeShown = text
+        f.timeText:SetText(text)
+    end
+end
+
 local function CreateRollFrame(index)
     local f = CreateFrame("Frame", "CleanLootRollFrame" .. index, UIParent, "BackdropTemplate")
     f:SetSize(DIMS.clean.w, DIMS.clean.h)
@@ -401,6 +412,12 @@ local function CreateRollFrame(index)
     barBG:SetAllPoints(bar)
     f.bar, f.barBG = bar, barBG
 
+    local timeText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    timeText:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    local font = timeText:GetFont()
+    if font then timeText:SetFont(font, 10, "OUTLINE") end   -- readable on yellow as on red
+    f.timeText = timeText
+
     f.buttons = {}
     local prev
     for _, rollType in ipairs(CL.ROLL_ORDER) do
@@ -422,6 +439,7 @@ local function CreateRollFrame(index)
         if remaining < 0 then remaining = 0 end
         local frac = self.duration > 0 and (remaining / self.duration) or 0
         self.bar:SetValue(frac)
+        ShowTime(self, remaining)
         -- yellow -> red as the timer runs out
         self.bar:SetStatusBarColor(0.8 + 0.2 * frac, 0.1 + 0.72 * frac, 0.1 * (1 - frac))
 
@@ -505,12 +523,12 @@ function RF.ApplySkin(f)
     f.bar:SetStatusBarTexture(classic and "Interface\\TargetingFrame\\UI-StatusBar" or FLAT)
     f.bar:ClearAllPoints()
     if classic then
-        f.bar:SetSize(228, 9)
-        f.bar:SetPoint("TOPLEFT", f, "TOPLEFT", 17, -64)
+        f.bar:SetSize(228, 11)
+        f.bar:SetPoint("TOPLEFT", f, "TOPLEFT", 17, -63)
         f.barBG:SetColorTexture(0, 0, 0, 0.55)
     else
-        f.bar:SetSize(190, 8)
-        f.bar:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 6, -24)
+        f.bar:SetSize(190, 10)
+        f.bar:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 6, -22)
         f.barBG:SetColorTexture(0.12, 0.12, 0.12, 1)
     end
 
@@ -693,6 +711,7 @@ local function Open(f, rollID, info, link, endTime, duration)
     f.duration = duration
     f.endTime = endTime
     f.bar:SetValue(math.max(0, math.min(1, (endTime - GetTime()) / duration)))
+    ShowTime(f, endTime - GetTime())   -- the frame is reused: no time left over from the last roll
     ApplyVotes(f)
 
     f:Show()
