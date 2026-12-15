@@ -6,6 +6,9 @@
 --   autoItems   = { [itemID] = { roll = 0|1|2, name = "..." } }
 --   autoQuality = { [2..5]   = 0|1|2 }        (absent = off; rolls start at green)
 --   autoRollEnabled, autoRollSay              (master switch, chat line when it rolls)
+-- autoItems and autoQuality are the global rules, shared by every character. A character can
+-- have its own instead:
+--   autoProfiles = { ["Name - Realm"] = { own = true, items = {...}, quality = {...} } }
 
 local _, CL = ...
 
@@ -20,13 +23,35 @@ AutoRoll.QUALITIES = { 2, 3, 4, 5 }
 local QUALITY_NAME = { [2] = "Green", [3] = "Blue", [4] = "Epic", [5] = "Legendary" }
 function AutoRoll.QualityName(q) return QUALITY_NAME[q] or "?" end
 
+local function CharacterKey()
+    local name = type(UnitName) == "function" and Plain(UnitName("player"))
+    if type(name) ~= "string" then return nil end
+    local realm = type(GetRealmName) == "function" and Plain(GetRealmName())
+    return name .. " - " .. (type(realm) == "string" and realm or "")
+end
+AutoRoll.CharacterKey = CharacterKey
+
+-- This character's own rules, when it uses them; nil when it follows the global ones.
+local function OwnProfile()
+    local key = CharacterKey()
+    local profile = key and CL.db.autoProfiles and CL.db.autoProfiles[key]
+    if not (profile and profile.own) then return nil end
+    profile.items = profile.items or {}
+    profile.quality = profile.quality or {}
+    return profile
+end
+
 local function Items()
+    local own = OwnProfile()
+    if own then return own.items end
     local db = CL.db
     if not db.autoItems then db.autoItems = {} end
     return db.autoItems
 end
 
 local function Qualities()
+    local own = OwnProfile()
+    if own then return own.quality end
     local db = CL.db
     if not db.autoQuality then db.autoQuality = {} end
     return db.autoQuality
@@ -40,6 +65,46 @@ end
 local function Changed()
     if CL.Options and CL.Options.Refresh then CL.Options.Refresh() end
     if CL.RollFrames and CL.RollFrames.RefreshAuto then CL.RollFrames.RefreshAuto() end
+end
+
+-------------------------------------------------
+-- Profiles
+-------------------------------------------------
+function AutoRoll.UsesOwn()
+    return OwnProfile() ~= nil
+end
+
+-- true: this character gets rules of its own (empty the first time). false: back to the global
+-- ones; its own are kept for later.
+function AutoRoll.SetOwn(own)
+    local key = CharacterKey()
+    if not key then return false end
+    CL.db.autoProfiles = CL.db.autoProfiles or {}
+    local profile = CL.db.autoProfiles[key]
+    if not profile then
+        if not own then return true end
+        profile = { items = {}, quality = {} }
+        CL.db.autoProfiles[key] = profile
+    end
+    profile.own = own and true or false
+    Changed()
+    return true
+end
+
+-- Start this character's rules from the global ones. Only into empty rules: nothing is lost.
+function AutoRoll.CanCopyGlobal()
+    local own = OwnProfile()
+    if not own or next(own.items) or next(own.quality) then return false end
+    return next(CL.db.autoItems or {}) ~= nil or next(CL.db.autoQuality or {}) ~= nil
+end
+
+function AutoRoll.CopyGlobal()
+    if not AutoRoll.CanCopyGlobal() then return false end
+    local own = OwnProfile()
+    for id, rule in pairs(CL.db.autoItems or {}) do own.items[id] = { roll = rule.roll, name = rule.name } end
+    for quality, roll in pairs(CL.db.autoQuality or {}) do own.quality[quality] = roll end
+    Changed()
+    return true
 end
 
 -------------------------------------------------
@@ -203,7 +268,8 @@ function AutoRoll.ToggleForItem(link, itemName, rollType)
         return "removed"
     end
     AutoRoll.SetItem(itemID, rollType, name)
-    CL.Print(("from now on: always %s on %s%s."):format(CL.ROLL_NAME[rollType], name,
+    CL.Print(("from now on: always %s on %s%s%s."):format(CL.ROLL_NAME[rollType], name,
+        AutoRoll.UsesOwn() and " on this character" or "",
         CL.db.autoRollEnabled and "" or " (auto-roll is switched off in the options)"))
     return "added"
 end

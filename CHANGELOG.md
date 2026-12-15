@@ -4,6 +4,9 @@
 
 - The time left of a roll is written on its timer bar (seconds, or minutes and seconds for a long roll), in both skins.
 
+**Auto-roll per character**
+- The auto-roll rules are global by default, shared by every character (the rules you already have). In *Options → Auto-roll*, a character can have its own instead: they start empty, or as a copy of the global ones.
+
 ## 1.8.1
 
 **A simpler /cll**

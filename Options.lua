@@ -434,13 +434,27 @@ local function BuildAutoRoll(parent)
         function() return CL.db.autoRollSay end,
         function(v) CL.db.autoRollSay = v end)
 
+    -- which rules this character follows
+    Text(panel, "Rules used by this character", 16, -132, "GameFontNormalLarge")
+    widgets.autoGlobal = Checkbox(panel, "Global (shared)", 16, -154,
+        function() return not AR.UsesOwn() end,
+        function() AR.SetOwn(false) end)
+    widgets.autoOwn = Checkbox(panel, "Its own", 160, -154,
+        function() return AR.UsesOwn() end,
+        function() AR.SetOwn(true) end)
+    widgets.autoCopy = PushButton(panel, "Copy global", 238, -154, 86, function() AR.CopyGlobal() end)
+    widgets.autoCopy.Sync = function()
+        widgets.autoCopy:SetShown(AR.UsesOwn())
+        if AR.CanCopyGlobal() then widgets.autoCopy:Enable() else widgets.autoCopy:Disable() end
+    end
+
     -- by quality: rolls start at green, so there is no white or grey row
-    Text(panel, "By quality", 16, -140, "GameFontNormalLarge")
-    Text(panel, "An item rule (right) wins over these.", 16, -166, "GameFontDisableSmall")
+    Text(panel, "By quality", 16, -198, "GameFontNormalLarge")
+    Text(panel, "An item rule (right) wins over these.", 16, -224, "GameFontDisableSmall")
     local choices = { { "Off", nil }, { "Need", CL.ROLL.NEED }, { "Greed", CL.ROLL.GREED }, { "Pass", CL.ROLL.PASS } }
     local xs = { 86, 138, 196, 254 }
     for i, quality in ipairs(AR.QUALITIES) do
-        local y = -190 - (i - 1) * 30
+        local y = -246 - (i - 1) * 30
         local label = Text(panel, AR.QualityName(quality), 16, y - 6, "GameFontHighlightSmall")
         local r, g, b = CL.QualityColor(quality)
         label:SetTextColor(r, g, b)
@@ -451,11 +465,11 @@ local function BuildAutoRoll(parent)
                 function() AR.SetQuality(quality, rollType) end)
         end
     end
-    Text(panel, "Bind-on-pickup items only roll for you when", 16, -330, "GameFontDisableSmall")
-    Text(panel, "\"Auto-accept bind-on-pickup prompts\" is ticked.", 16, -346, "GameFontDisableSmall")
+    Text(panel, "Bind-on-pickup items only roll for you when", 16, -386, "GameFontDisableSmall")
+    Text(panel, "\"Auto-accept bind-on-pickup prompts\" is ticked.", 16, -402, "GameFontDisableSmall")
 
     -- item rules, second column
-    Text(panel, "Item rules", 330, -56, "GameFontNormalLarge")
+    local itemTitle = Text(panel, "Item rules", 330, -56, "GameFontNormalLarge")
     Text(panel, "Right-click Need, Greed or Pass on a roll to add one,", 330, -84, "GameFontDisableSmall")
     Text(panel, "or paste an item link (or its id) here and pick the answer:", 330, -100, "GameFontDisableSmall")
     local box = TextBox(panel, 334, -122, 290)
@@ -498,6 +512,7 @@ local function BuildAutoRoll(parent)
     end
     local count = Text(panel, "", 330, -190 - AUTO_ROWS * 26 - 6, "GameFontDisableSmall")
     list.Sync = function()
+        itemTitle:SetText(AR.UsesOwn() and "Item rules (this character)" or "Item rules (global)")
         local rules = AR.List()
         local maxOffset = math.max(0, #rules - AUTO_ROWS)
         if offset > maxOffset then offset = maxOffset end

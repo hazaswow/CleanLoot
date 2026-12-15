@@ -221,6 +221,38 @@ for _, r in ipairs(AR.List()) do names[#names + 1] = r.name end
 check(table.concat(names, ",") == "Alpha,Beta,Gamma,item 601", "the list is sorted by name (got " .. table.concat(names, ",") .. ")")
 check(AR.NextRoll(N) == G and AR.NextRoll(G) == P and AR.NextRoll(P) == N, "an answer cycles Need > Greed > Pass > Need")
 
+-- Profiles: the global rules, or rules of its own per character
+reset()
+CL.db.autoProfiles = nil
+AR.SetItem(900, N, "Global Item")
+AR.SetQuality(3, G)
+check(not AR.UsesOwn(), "a character follows the global rules by default")
+check(AR.SetOwn(true) and AR.UsesOwn(), "it can have rules of its own")
+check(#AR.List() == 0 and AR.QualityRule(3) == nil, "...empty at first")
+check(AR.Rule(900, 3) == nil, "...so nothing global answers for it")
+AR.SetItem(901, P, "Mage Item")
+check(AR.ItemRule(901) and CL.db.autoItems[901] == nil, "its rules do not touch the global ones")
+check(not AR.CanCopyGlobal(), "no copy over rules it already has")
+AR.RemoveItem(901)
+check(AR.CopyGlobal() and AR.ItemRule(900).roll == N and AR.QualityRule(3) == G, "the global rules can be copied into empty ones")
+AR.SetItem(900, P, "Global Item")
+check(CL.db.autoItems[900].roll == N, "...as a copy, not the same table")
+-- another character is not concerned
+local realName = UnitName
+UnitName = function() return "Otheralt" end
+check(not AR.UsesOwn() and AR.ItemRule(900).roll == N, "another character still follows the global rules")
+UnitName = realName
+AR.SetOwn(false)
+check(not AR.UsesOwn() and AR.ItemRule(900).roll == N, "back to the global rules")
+AR.SetOwn(true)
+check(AR.ItemRule(900).roll == P, "its own rules were kept")
+CL.Options.Refresh()
+check(W.autoOwn:GetChecked() and not W.autoGlobal:GetChecked(), "the options page shows which rules are used")
+W.autoGlobal:SetChecked(true)
+W.autoGlobal.__scripts.OnClick(W.autoGlobal)
+check(not AR.UsesOwn() and W.autoGlobal:GetChecked(), "...and switches them")
+CL.db.autoProfiles = nil
+
 -- 14. A simulated drop is auto-answered like a real one, and its result still lands
 reset()
 CL.db.autoConfirm = true
