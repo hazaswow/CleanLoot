@@ -17,7 +17,7 @@ local HOLD = 5          -- seconds a compact row stays once the winner is known
 local WAIT_RESULT = 5   -- ...and how long it waits for the winner after the roll closed
 local GOLD = "|cffffd100"
 local GREY = "|cffb3b3b3"
-local CHECK = "|TInterface\\Buttons\\UI-CheckBox-Check:14:14|t"
+local CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:15:15|t"   -- the game's green tick
 local NOTE_H = 14   -- a watchlist note adds one line to the frame
 local WATCH_R, WATCH_G, WATCH_B = 0.25, 1, 0.95   -- the watchlist's outline and note: cyan, no quality uses it
 local SPACING = 6
@@ -88,8 +88,8 @@ local function PaintQuality(f)
         f:SetBackdropBorderColor(1, 1, 1, 1)
         f.slot:SetBackdropBorderColor(r, g, b, 1)
     elseif skin == "compact" then
-        -- the row is tinted with the quality; gold around it when you won
-        f:SetBackdropColor(0.05 + 0.2 * r, 0.05 + 0.2 * g, 0.05 + 0.2 * b, 0.92)
+        -- a dark row (only the bar and the name carry the quality); gold around it when you won
+        f:SetBackdropColor(0.05, 0.05, 0.06, 0.92)
         if f.won then f:SetBackdropBorderColor(1, 0.82, 0, 1) else f:SetBackdropBorderColor(0, 0, 0, 0.9) end
     else
         f:SetBackdropBorderColor(r, g, b, 1)
@@ -438,9 +438,9 @@ local function CreateRollFrame(index)
     name:SetWordWrap(false)
     f.name = name
 
-    -- the compact skin's line under the name: the best roll so far, then the winner
-    local leader = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    leader:SetJustifyH("RIGHT")
+    -- the compact skin's line under the name, centred: the best roll so far, then the winner
+    local leader = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    leader:SetJustifyH("CENTER")
     leader:SetWordWrap(false)
     leader:Hide()
     f.leader = leader
@@ -604,8 +604,10 @@ function RF.ApplySkin(f)
     if font then f.name:SetFont(font, size, classic and "OUTLINE" or "") end
 
     f.leader:ClearAllPoints()
-    f.leader:SetPoint("TOPLEFT", f, "TOPLEFT", 48, -22)
-    f.leader:SetSize(218, 11)
+    f.leader:SetPoint("TOPLEFT", f, "TOPLEFT", 48, -21)
+    f.leader:SetSize(218, 13)
+    local leaderFont = f.leader:GetFont()
+    if leaderFont then f.leader:SetFont(leaderFont, 12, "") end
     f.leader:SetShown(compact)
 
     f.note:ClearAllPoints()
