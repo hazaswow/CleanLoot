@@ -493,6 +493,10 @@ end
 -- Put a result on screen (also what the simulator calls). Returns the card, or
 -- nil when the popup is off or there is nothing to say.
 function Results.Show(res, simulated, sample)
+    -- the compact roll frame shows the winner too, whatever the popup does
+    if not sample and type(res) == "table" and CL.RollFrames and CL.RollFrames.ShowResult then
+        CL.RollFrames.ShowResult(res.key, res)
+    end
     if not (sample or (CL.db and CL.db.showResults)) then return nil end
     if type(res) ~= "table" or not res.winner then return nil end
 
@@ -608,6 +612,7 @@ local function Consider(key, mayOpen)
         if open[key] then Announce(key, res) end
     elseif res.allPassed then
         open[key] = nil   -- the chat already says everyone passed
+        if CL.RollFrames and CL.RollFrames.ShowResult then CL.RollFrames.ShowResult(key, res) end
     elseif mayOpen and not open[key] then
         open[key] = GetTime()
     end

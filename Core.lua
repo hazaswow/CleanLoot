@@ -142,6 +142,12 @@ function API.TrackRoll(rollID, lootKey)
     if CL.Results then CL.Results.Watch(lootKey) end  -- its winner is announced when known
 end
 
+-- The loot handle of a running roll (a simulated roll is its own).
+function API.KeyForRoll(rollID)
+    if CL.Sim and CL.Sim.GetRoll(rollID) then return rollID end
+    return keyByRoll[rollID]
+end
+
 function API.ForgetRoll(rollID)
     local key = keyByRoll[rollID]
     if key ~= nil then
@@ -428,7 +434,7 @@ end
 
 function CL.OnRollGone(rollID)
     waitingForItem[rollID] = nil
-    CL.RollFrames.Stop(rollID)
+    CL.RollFrames.Finish(rollID)
     API.ForgetRoll(rollID)
     -- a roll you already answered has no frame left, so Stop does not refresh anything
     if CL.Results then CL.Results.RefreshWaiting() end

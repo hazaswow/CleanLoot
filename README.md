@@ -10,7 +10,7 @@ Clean loot roll frames for **WoW Forever** (the official Blizzard beta client). 
 ## Features
 
 - **Its own roll frames** in place of Blizzard's: item icon with tooltip (**Ctrl+click** to preview, **Shift+click** to link in chat), name and border coloured by quality, timer bar, and **Need / Greed / Pass** (Forever has no Disenchant or Transmog rolls)
-- **Two skins**: CleanLoot's flat dark frames (default) or the game's classic roll frame look (dialog border, dice / coin / pass buttons): *Options → General → Roll frame skin*
+- **Three skins**: CleanLoot's flat dark frames (default), the game's classic roll frame look (dialog border, dice / coin / pass buttons), or a *Compact* slim row per item (big icon with its item level, the best roll so far, small dice / coin / pass buttons that show how many players chose each, the timer on the right; the row stays about five seconds after the roll to show the winner): *Options → General → Roll frame skin*
 - **Live vote counters**: a number on each button for how many players chose it, and on hover the list of players (class coloured, with the roll once the game reveals it) — also on a greyed-out button, which also tells you why it is unavailable
 - **"Hasn't rolled yet"**: a small clock with the number of players still deciding; hover for who
 - **Big drops**: more rolls than frames? The rest wait in a queue and appear as you answer, with their timers still running. No roll is lost

@@ -4,6 +4,10 @@
 
 - The time left of a roll is written on its timer bar (seconds, or minutes and seconds for a long roll), in both skins.
 
+**A third skin: Compact**
+- A slim row per item: big icon with its item level, the name, the best roll so far, small dice / coin / pass buttons with how many players chose each, and the timer on the right. The bar takes the colour of the item.
+- After Need or Greed the row stays, with your answer lit, and when the roll closes it shows the winner (gold around it when it is you) for about five seconds. Pass closes it at once, as before. Choose it in *Options → General → Roll frame skin*.
+
 **Auto-roll per character**
 - The auto-roll rules are global by default, shared by every character (the rules you already have). In *Options → Auto-roll*, a character can have its own instead: they start empty, or as a copy of the global ones.
 

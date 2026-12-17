@@ -8,9 +8,16 @@ local RF = {}
 CL.RollFrames = RF
 
 local MAX_FRAMES = 8
--- Two skins: "clean" (CleanLoot's flat dark frames, the default) and "blizzard" (the game's classic
--- roll frame: dialog border, dice / coin / pass buttons, slot-framed icon).
-local DIMS = { clean = { w = 252, h = 70 }, blizzard = { w = 262, h = 84 } }
+-- Three skins: "clean" (CleanLoot's flat dark frames, the default), "blizzard" (the game's classic
+-- roll frame: dialog border, dice / coin / pass buttons, slot-framed icon) and "compact" (a slim row
+-- per item: big icon, name, the best roll so far, small dice / coin / pass buttons that say how many
+-- chose each, the timer on the right; the row stays a few seconds after the roll, with the winner).
+local DIMS = { clean = { w = 252, h = 70 }, blizzard = { w = 262, h = 84 }, compact = { w = 352, h = 44 } }
+local HOLD = 5          -- seconds a compact row stays once the winner is known
+local WAIT_RESULT = 5   -- ...and how long it waits for the winner after the roll closed
+local GOLD = "|cffffd100"
+local GREY = "|cffb3b3b3"
+local CHECK = "|TInterface\\Buttons\\UI-CheckBox-Check:14:14|t"
 local NOTE_H = 14   -- a watchlist note adds one line to the frame
 local WATCH_R, WATCH_G, WATCH_B = 0.25, 1, 0.95   -- the watchlist's outline and note: cyan, no quality uses it
 local SPACING = 6
@@ -33,7 +40,8 @@ local BUTTON_ART = {   -- roll type -> the classic button texture (-Up / -Down)
 }
 
 local function Skin()
-    return (CL.db and CL.db.rollSkin == "blizzard") and "blizzard" or "clean"
+    local skin = CL.db and CL.db.rollSkin
+    return (skin == "blizzard" or skin == "compact") and skin or "clean"
 end
 
 local function Dims() return DIMS[Skin()] end
@@ -61,13 +69,13 @@ end
 -- A button's look: the classic art follows its state (greyed when unavailable, green when an
 -- auto-roll rule answers with it); the flat skin draws its own state in the label.
 local function PaintButton(b)
-    if Skin() ~= "blizzard" then
+    if Skin() == "clean" then
         b:SetAlpha(1)
         return
     end
     b.art:SetDesaturated(b.unavailable and true or false)
     if b.auto and not b.unavailable then b.art:SetVertexColor(0.5, 1, 0.5) else b.art:SetVertexColor(1, 1, 1) end
-    b:SetAlpha(b.unavailable and 0.55 or 1)
+    b:SetAlpha(b.dim and 0.35 or (b.unavailable and 0.55 or 1))
 end
 
 -- The quality colour: the flat skin's border, the classic skin's slot around the icon. The name
@@ -75,9 +83,14 @@ end
 local function PaintQuality(f)
     local r, g, b = CL.QualityColor(f.quality)
     f.name:SetTextColor(r, g, b)
-    if Skin() == "blizzard" then
+    local skin = Skin()
+    if skin == "blizzard" then
         f:SetBackdropBorderColor(1, 1, 1, 1)
         f.slot:SetBackdropBorderColor(r, g, b, 1)
+    elseif skin == "compact" then
+        -- the row is tinted with the quality; gold around it when you won
+        f:SetBackdropColor(0.05 + 0.2 * r, 0.05 + 0.2 * g, 0.05 + 0.2 * b, 0.92)
+        if f.won then f:SetBackdropBorderColor(1, 0.82, 0, 1) else f:SetBackdropBorderColor(0, 0, 0, 0.9) end
     else
         f:SetBackdropBorderColor(r, g, b, 1)
     end
@@ -161,9 +174,54 @@ local function ShowPendingTooltip(f)
     GameTooltip:Show()
 end
 
+-- A player's name in their class colour (you in gold).
+local function NameText(name, class)
+    if name == "You" then return GOLD .. "You|r" end
+    local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if type(c) == "table" and c.r then
+        return ("|cff%02x%02x%02x%s|r"):format(math.floor(c.r * 255 + 0.5), math.floor(c.g * 255 + 0.5),
+            math.floor(c.b * 255 + 0.5), tostring(name))
+    end
+    return GREY .. tostring(name) .. "|r"
+end
+
+-- The best roll the game has shown so far (Need beats Greed): "Name 96", or "".
+local function BestRollText(votes)
+    if not votes then return "" end
+    for _, rollType in ipairs({ CL.ROLL.NEED, CL.ROLL.GREED }) do
+        local best
+        for _, v in ipairs(votes[rollType] or {}) do
+            if type(v.value) == "number" and (not best or v.value > best.value) then best = v end
+        end
+        if best then return ("%s |cff40ff40%d|r"):format(NameText(best.name, best.class), best.value) end
+    end
+    return ""
+end
+
+-- How the roll ended, as the row says it: "<check> Name 96", or that everybody passed.
+local function ResultText(res)
+    local w = res.winner
+    if not w then return GREY .. "Everyone passed|r" end
+    return CHECK .. " " .. (w.isSelf and NameText("You") or NameText(w.name, w.class))
+        .. (type(w.value) == "number" and (" |cff40ff40" .. w.value .. "|r") or "")
+end
+
+-- The item level, for the badge on the icon of a piece of gear ("" for anything else).
+local function ItemLevelText(link, quality)
+    if type(link) ~= "string" or (quality or 0) < 2 then return "" end
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if type(get) ~= "function" then return "" end
+    local ok, _, _, _, level, _, _, _, _, equipLoc = pcall(get, link)
+    if ok and type(level) == "number" and level > 1 and type(equipLoc) == "string" and equipLoc ~= "" then
+        return tostring(level)
+    end
+    return ""
+end
+
 -- Pull the current votes into the frame: the small number on each button and the
 -- "hasn't rolled yet" clock.
 local function ApplyVotes(f)
+    if f.ended then return end   -- once the roll is closed the numbers stay as they were
     local votes = f.rollID and CL.API.GetVotes(f.rollID)
     f.votes = votes
     for rollType, b in pairs(f.buttons) do
@@ -173,6 +231,8 @@ local function ApplyVotes(f)
         -- keep an open tooltip in step with the new numbers
         if GameTooltip:IsShown() and GameTooltip:IsOwned(b) then ShowButtonTooltip(b, f) end
     end
+
+    if f.skin == "compact" and not f.resultShown then f.leader:SetText(BestRollText(votes)) end
 
     local pending = votes and votes.pending
     local waiting = pending and #pending or 0
@@ -238,7 +298,7 @@ local function CreateRollButton(f, rollType)
     end)
     b:SetScript("OnClick", function(self, button)
         local id, bop, link, name = self.clickRollID, self.clickBop, self.clickLink, self.clickName
-        if not id or self.unavailable then return end
+        if not id or self.unavailable or f.answered or f.ended then return end
         self.clickRollID, self.clickBop, self.clickLink, self.clickName = nil, nil, nil, nil
         if button == "RightButton" then
             -- "always this answer for this item": remember it (or forget it), and answer now
@@ -341,6 +401,11 @@ local function CreateRollFrame(index)
     f.slot = slot
     icon.count = icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     icon.count:SetPoint("BOTTOMRIGHT", -2, 2)
+    -- the compact skin's badge: the item level of a piece of gear
+    icon.level = icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    icon.level:SetPoint("BOTTOMLEFT", 2, 2)
+    icon.level:SetText("")
+    icon.level:Hide()
     icon:SetScript("OnEnter", function(self)
         if not (f.link or f.itemName) then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -372,6 +437,13 @@ local function CreateRollFrame(index)
     name:SetJustifyH("LEFT")
     name:SetWordWrap(false)
     f.name = name
+
+    -- the compact skin's line under the name: the best roll so far, then the winner
+    local leader = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    leader:SetJustifyH("RIGHT")
+    leader:SetWordWrap(false)
+    leader:Hide()
+    f.leader = leader
 
     -- the watchlist note, in the line left under the timer bar when the frame is a little taller
     local note = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -434,14 +506,25 @@ local function CreateRollFrame(index)
     RF.ApplySkin(f)
 
     f:SetScript("OnUpdate", function(self, elapsed)
+        if self.holdUntil then   -- a compact row that has shown its winner long enough
+            if GetTime() >= self.holdUntil then
+                self.holdUntil = nil
+                RF.Stop(self.rollID)
+            end
+            return
+        end
         if not self.endTime then return end
         local remaining = self.endTime - GetTime()
         if remaining < 0 then remaining = 0 end
         local frac = self.duration > 0 and (remaining / self.duration) or 0
         self.bar:SetValue(frac)
         ShowTime(self, remaining)
-        -- yellow -> red as the timer runs out
-        self.bar:SetStatusBarColor(0.8 + 0.2 * frac, 0.1 + 0.72 * frac, 0.1 * (1 - frac))
+        if self.skin == "compact" then
+            self.bar:SetStatusBarColor(CL.QualityColor(self.quality))   -- the colour of the item
+        else
+            -- yellow -> red as the timer runs out
+            self.bar:SetStatusBarColor(0.8 + 0.2 * frac, 0.1 + 0.72 * frac, 0.1 * (1 - frac))
+        end
 
         -- The roll is over once its timer is. The server normally closes the frame
         -- itself (CANCEL_LOOT_ROLL); if it ever does not, an expired frame must not
@@ -480,7 +563,7 @@ end
 function RF.ApplySkin(f)
     local skin = Skin()
     local d = DIMS[skin]
-    local classic = skin == "blizzard"
+    local classic, compact = skin == "blizzard", skin == "compact"
     f.skin = skin
     f:SetSize(d.w, d.h)
     if classic then
@@ -497,28 +580,49 @@ function RF.ApplySkin(f)
     f.watch:SetPoint("TOPLEFT", f, "TOPLEFT", inset, -inset)
     f.watch:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -inset, inset)
 
-    f.icon:SetSize(classic and 38 or 36, classic and 38 or 36)
+    f.icon:SetSize((classic or compact) and 38 or 36, (classic or compact) and 38 or 36)
     f.icon:ClearAllPoints()
-    f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", classic and 19 or 8, classic and -17 or -8)
+    if compact then
+        f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", 3, -3)
+    else
+        f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", classic and 19 or 8, classic and -17 or -8)
+    end
     f.slot:SetShown(classic)
     f.slot.outline:SetShown(classic)
+    f.icon.level:SetShown(compact)
 
     f.name:ClearAllPoints()
     if classic then
         f.name:SetPoint("TOPLEFT", f, "TOPLEFT", 66, -17)
+    elseif compact then
+        f.name:SetPoint("TOPLEFT", f, "TOPLEFT", 48, -6)
     else
         f.name:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 6, -2)
     end
-    f.name:SetSize(classic and 155 or 156, 14)
+    f.name:SetSize(compact and 190 or (classic and 155 or 156), 14)
     local font, size = f.name:GetFont()   -- an outline keeps the quality colour readable on the dialog's backdrop
     if font then f.name:SetFont(font, size, classic and "OUTLINE" or "") end
 
+    f.leader:ClearAllPoints()
+    f.leader:SetPoint("TOPLEFT", f, "TOPLEFT", 48, -22)
+    f.leader:SetSize(218, 11)
+    f.leader:SetShown(compact)
+
     f.note:ClearAllPoints()
-    f.note:SetPoint("TOPLEFT", f, "TOPLEFT", classic and 17 or 50, classic and -76 or -43)
-    f.note:SetSize(classic and 228 or 190, 11)
+    if compact then
+        f.note:SetPoint("TOPLEFT", f, "TOPLEFT", 48, -46)
+        f.note:SetSize(290, 11)
+    else
+        f.note:SetPoint("TOPLEFT", f, "TOPLEFT", classic and 17 or 50, classic and -76 or -43)
+        f.note:SetSize(classic and 228 or 190, 11)
+    end
 
     f.pendingFrame:ClearAllPoints()
-    f.pendingFrame:SetPoint("TOPRIGHT", f, "TOPRIGHT", classic and -17 or -8, classic and -15 or -8)
+    if compact then
+        f.pendingFrame:SetPoint("TOPLEFT", f, "TOPLEFT", 254, -6)
+    else
+        f.pendingFrame:SetPoint("TOPRIGHT", f, "TOPRIGHT", classic and -17 or -8, classic and -15 or -8)
+    end
 
     f.bar:SetStatusBarTexture(classic and "Interface\\TargetingFrame\\UI-StatusBar" or FLAT)
     f.bar:ClearAllPoints()
@@ -526,10 +630,23 @@ function RF.ApplySkin(f)
         f.bar:SetSize(228, 11)
         f.bar:SetPoint("TOPLEFT", f, "TOPLEFT", 17, -63)
         f.barBG:SetColorTexture(0, 0, 0, 0.55)
+    elseif compact then
+        f.bar:SetSize(260, 8)
+        f.bar:SetPoint("TOPLEFT", f, "TOPLEFT", 48, -34)
+        f.barBG:SetColorTexture(0, 0, 0, 0.55)
     else
         f.bar:SetSize(190, 10)
         f.bar:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 6, -22)
         f.barBG:SetColorTexture(0.12, 0.12, 0.12, 1)
+    end
+    -- the time left: on the bar, or (compact) at its right end
+    f.timeText:ClearAllPoints()
+    if compact then
+        f.timeText:SetPoint("LEFT", f.bar, "RIGHT", 4, 0)
+        f.timeText:SetJustifyH("LEFT")
+    else
+        f.timeText:SetPoint("CENTER", f.bar, "CENTER", 0, 0)
+        f.timeText:SetJustifyH("CENTER")
     end
 
     local prev
@@ -540,6 +657,10 @@ function RF.ApplySkin(f)
             b:SetSize(28, 28)
             if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT", f, "TOPLEFT", 66, -33) end
             b:SetBackdrop(nil)
+        elseif compact then
+            b:SetSize(24, 24)
+            if prev then b:SetPoint("LEFT", prev, "RIGHT", 2, 0) else b:SetPoint("TOPLEFT", f, "TOPLEFT", 272, -4) end
+            b:SetBackdrop(nil)
         else
             b:SetSize(72, 20)
             if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 8) end
@@ -547,13 +668,19 @@ function RF.ApplySkin(f)
             b:SetBackdropColor(0.08, 0.08, 0.08, 0.9)
             b:SetBackdropBorderColor(0.25, 0.25, 0.25, 1)
         end
-        b.art:SetShown(classic)
-        b.glow:SetShown(classic)
-        b.label:SetShown(not classic)
+        b.art:SetShown(classic or compact)
+        b.glow:SetShown(classic or compact)
+        b.label:SetShown(not (classic or compact))
         b.count:ClearAllPoints()
-        if classic then b.count:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 2) else b.count:SetPoint("RIGHT", b, "RIGHT", -4, 0) end
+        if compact then
+            b.count:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 3, -1)
+        elseif classic then
+            b.count:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 2)
+        else
+            b.count:SetPoint("RIGHT", b, "RIGHT", -4, 0)
+        end
         b.binding:ClearAllPoints()
-        b.binding:SetPoint("BOTTOM", b, "BOTTOM", classic and 0 or -6, classic and 2 or 1)
+        b.binding:SetPoint("BOTTOM", b, "BOTTOM", (classic or compact) and 0 or -6, (classic or compact) and 2 or 1)
         prev = b
         if f.rollID then SetButtonAvailable(b, not b.unavailable) end
         PaintButton(b)
@@ -568,6 +695,7 @@ function RF.Layout()
     local grow = (CL.db and CL.db.growDirection) or "DOWN"
     local scale = (CL.db and CL.db.frameScale) or CL.DEFAULT_SCALE
     local base = GetAnchor()
+    local SPACING = Skin() == "compact" and 2 or SPACING   -- the slim rows sit close together
     local prev
     for _, f in ipairs(active) do
         f:SetScale(scale)
@@ -660,6 +788,8 @@ end
 -- The skin changed (options): every frame, shown or not, is dressed again.
 function RF.RefreshSkin()
     for _, f in ipairs(pool) do
+        -- a compact row kept for its winner has no place in the other skins
+        if f.rollID and (f.answered or f.ended) and Skin() ~= "compact" then RF.Stop(f.rollID) end
         RF.ApplySkin(f)
         if f.rollID then ApplyWatch(f) ApplyAuto(f) end
     end
@@ -667,7 +797,7 @@ function RF.RefreshSkin()
 end
 
 function RF.SetSkin(skin)
-    if skin ~= "blizzard" then skin = "clean" end
+    if skin ~= "blizzard" and skin ~= "compact" then skin = "clean" end
     CL.db.rollSkin = skin
     RF.RefreshSkin()
 end
@@ -689,6 +819,11 @@ end
 -- Put a roll on a frame and show it. `endTime` is absolute (GetTime based), so a
 -- roll that waited in the queue keeps counting down while it waited.
 local function Open(f, rollID, info, link, endTime, duration)
+    f.answered, f.ended, f.resultShown, f.won, f.holdUntil = nil, nil, nil, nil, nil
+    for _, b in pairs(f.buttons) do b.dim = nil end
+    f.lootKey = CL.API.KeyForRoll and CL.API.KeyForRoll(rollID) or nil
+    f.leader:SetText("")
+    f.icon.level:SetText(ItemLevelText(link, info.quality))
     f.rollID = rollID
     f.link = link
     f.itemName, f.quality, f.bop = info.name, info.quality, info.bop
@@ -772,6 +907,9 @@ function RF.Stop(rollID)
     byRollID[rollID] = nil
     f.rollID, f.link, f.endTime = nil, nil, nil
     f.itemName, f.quality, f.bop, f.votes, f.expiredFor = nil, nil, nil, nil, nil
+    f.answered, f.ended, f.resultShown, f.won, f.holdUntil, f.lootKey = nil, nil, nil, nil, nil, nil
+    for _, b in pairs(f.buttons) do b.dim = nil end
+    f.leader:SetText("")
     f.watched, f.watchNote = nil, nil
     f.watch:Hide()
     local removedIndex
@@ -792,13 +930,78 @@ end
 -- game close the roll (CANCEL_LOOT_ROLL). With "accept bind-on-pickup prompts" on
 -- there is nothing to refuse, so the frame closes at once. Returns false when the
 -- answer was not sent.
+-- A compact row after you answered Need or Greed: it stays, with your answer lit, to show who won.
+local function Settle(f, rollType)
+    f.answered = rollType
+    for t, b in pairs(f.buttons) do
+        b.dim = (t ~= rollType) or nil
+        PaintButton(b)
+    end
+    if CL.Keyboard then   -- controller mode moves on to the next roll
+        local index
+        for i, a in ipairs(active) do if a == f then index = i break end end
+        CL.Keyboard.OnRemoved(f.rollID, index or 1, f)
+    end
+end
+
+-- The roll is closed: a compact row stays a little longer, to say who won.
+local function EndFrame(f)
+    f.ended = true
+    f.endTime = nil
+    f.bar:SetValue(0)
+    f.timeShown = nil
+    f.timeText:SetText("")
+    f.holdUntil = GetTime() + WAIT_RESULT
+    if not f.resultShown then f.leader:SetText(GREY .. "Rolls closed|r") end
+    f.pendingFrame:Hide()
+    for _, b in pairs(f.buttons) do
+        b.dim = (b.rollType ~= f.answered) or nil
+        PaintButton(b)
+    end
+    if CL.Keyboard then
+        local index
+        for i, a in ipairs(active) do if a == f then index = i break end end
+        CL.Keyboard.OnRemoved(f.rollID, index or 1, f)
+    end
+end
+
+-- The game closed the roll (or its timer ran out). Other skins drop the frame at once.
+function RF.Finish(rollID)
+    local f = byRollID[rollID]
+    if f and f.skin == "compact" then
+        if not f.ended then EndFrame(f) end
+        return
+    end
+    RF.Stop(rollID)
+end
+
+-- The winner of a roll is known (res as CL.API.GetResult describes it; res.winner is nil when
+-- everybody passed): a compact row shows it for a few seconds, then goes.
+function RF.ShowResult(key, res)
+    if key == nil or type(res) ~= "table" then return end
+    for _, f in ipairs(active) do
+        if f.skin == "compact" and f.lootKey ~= nil and f.lootKey == key and not f.resultShown then
+            f.resultShown = true
+            if not f.ended then EndFrame(f) end
+            f.holdUntil = GetTime() + HOLD
+            f.leader:SetText(ResultText(res))
+            f.won = res.winner and res.winner.isSelf and true or nil
+            PaintQuality(f)
+        end
+    end
+end
+
 function RF.Answer(rollID, rollType, bop)
     if not rollID then return false end
+    local open = byRollID[rollID]
+    if open and (open.answered or open.ended) then return false end
     local simulated = CL.Sim and CL.Sim.GetRoll(rollID)
     local waits = bop and not simulated and rollType ~= CL.ROLL.PASS and not (CL.db and CL.db.autoConfirm)
     if not CL.API.Roll(rollID, rollType) then return false end
     if waits then
         CL.Debug("roll %s: answered, the frame stays until the game closes the roll (bind-on-pickup)", tostring(rollID))
+    elseif open and open.skin == "compact" and rollType ~= CL.ROLL.PASS then
+        Settle(open, rollType)
     else
         RF.Stop(rollID)
     end
@@ -854,7 +1057,9 @@ end
 
 function RF.VisibleFrames()
     local frames = {}
-    for i, f in ipairs(active) do frames[i] = f end
+    for _, f in ipairs(active) do
+        if not (f.answered or f.ended) then frames[#frames + 1] = f end   -- a row kept for its winner is not rollable
+    end
     return frames
 end
 
