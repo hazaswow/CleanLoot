@@ -282,6 +282,45 @@ check(shownEntries()[1].name ~= before, "the wheel scrolls the list")
 w.listRows[1]:GetParent().__scripts.OnMouseWheel(w.listRows[1]:GetParent(), 50)
 check(shownEntries()[1].name == before, "...and stops at the top")
 
+-- the scrollbar itself: dragged with the mouse (a click on it must not move the window)
+local bar = w.listBar
+check(bar.__scripts.OnMouseDown ~= nil, "the scrollbar takes mouse clicks")
+local barTop, barH, cursorY = 500, bar:GetHeight(), 0
+bar.GetTop = function() return barTop end
+bar.GetEffectiveScale = function() return 1 end
+GetCursorPosition = function() return 0, cursorY end
+local total, visible = bar.total, bar.visible
+check(total and total > visible, "(the list is longer than the window)")
+local function press(rel) cursorY = barTop - rel bar.__scripts.OnMouseDown(bar, "LeftButton") end
+local function drag(rel) cursorY = barTop - rel bar.__scripts.OnUpdate(bar, 0.01) end
+press(bar.thumbSize / 2)               -- on the thumb
+local first = shownEntries()[1].name
+drag(barH)                             -- far below the bar
+check(shownEntries()[1].name ~= first, "dragging the thumb down scrolls the list")
+local atEnd = bar.thumbTop
+check(math.abs(atEnd - (barH - bar.thumbSize)) < 0.01, "...to the end, and no further")
+drag(barH / 2)
+check(bar.thumbTop > 0 and bar.thumbTop < atEnd, "...and the thumb follows the cursor")
+drag(-50)
+check(bar.thumbTop == 0 and shownEntries()[1].name == first, "dragging above the bar goes back to the top")
+bar.__scripts.OnMouseUp(bar, "LeftButton")
+check(bar.__scripts.OnUpdate == nil, "letting go stops following")
+press(barH - 2)                        -- a click on the track, low down
+bar.__scripts.OnMouseUp(bar, "LeftButton")
+check(bar.thumbTop > barH / 2 and shownEntries()[1].name ~= first, "a click on the track jumps there")
+local tb = w.treeBar
+tb.GetTop = function() return barTop end
+tb.GetEffectiveScale = function() return 1 end
+if tb.total then
+    cursorY = barTop - tb:GetHeight()
+    tb.__scripts.OnMouseDown(tb, "LeftButton")
+    check(tb.thumbTop > 0, "the tree's bar answers too")
+    tb.__scripts.OnMouseUp(tb, "LeftButton")
+else
+    check(true, "(the tree fits its panel here: its bar is hidden)")
+end
+w.listRows[1]:GetParent().__scripts.OnMouseWheel(w.listRows[1]:GetParent(), 50)
+
 -- empty
 Log.Clear()
 Win.Refresh()

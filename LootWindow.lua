@@ -190,9 +190,11 @@ local function Thumb(bar, offset, total, visible)
     bar:Show()
     local h = bar:GetHeight()
     local size = math.max(16, h * visible / total)
+    local top = (h - size) * offset / (total - visible)
+    bar.total, bar.visible, bar.thumbSize, bar.thumbTop = total, visible, size, top
     bar.thumb:SetHeight(size)
     bar.thumb:ClearAllPoints()
-    bar.thumb:SetPoint("TOP", bar, "TOP", 0, -((h - size) * offset / (total - visible)))
+    bar.thumb:SetPoint("TOP", bar, "TOP", 0, -top)
 end
 
 local function RefreshTree()
@@ -310,7 +312,10 @@ W.Refresh = Refresh
 -------------------------------------------------
 -- Building the window
 -------------------------------------------------
-local function Scrollbar(parent, x, y, height)
+-- setOffset(n) scrolls its list to line n. The bar can be dragged by its thumb, or clicked
+-- anywhere on its track to bring the thumb there (without this the click would fall through
+-- to the window and move it).
+local function Scrollbar(parent, x, y, height, setOffset)
     local bar = CreateFrame("Frame", nil, parent)
     bar:SetSize(5, height)
     bar:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
@@ -320,6 +325,39 @@ local function Scrollbar(parent, x, y, height)
     bar.thumb = bar:CreateTexture(nil, "ARTWORK")
     bar.thumb:SetWidth(5)
     bar.thumb:SetColorTexture(0.4, 0.33, 0.12, 1)
+
+    bar:EnableMouse(true)
+    bar:SetHitRectInsets(-5, -5, 0, 0)   -- the strip is thin: make it easier to grab
+    local grab = 0                       -- where on the thumb it was taken
+    local function CursorFromTop()
+        local top, _, cy = bar:GetTop(), nil, select(2, GetCursorPosition())
+        if not (top and cy) then return nil end
+        return top - cy / (bar:GetEffectiveScale() or 1)
+    end
+    local function Follow()
+        local rel = CursorFromTop()
+        if not (rel and bar.total) then return end
+        local room = bar:GetHeight() - bar.thumbSize
+        if room <= 0 then return end
+        local frac = math.min(1, math.max(0, (rel - grab) / room))
+        setOffset(math.floor(frac * (bar.total - bar.visible) + 0.5))
+    end
+    local function Release()
+        bar:SetScript("OnUpdate", nil)
+    end
+    bar:SetScript("OnMouseDown", function(_, button)
+        if button and button ~= "LeftButton" then return end
+        local rel = CursorFromTop()
+        if rel and bar.thumbTop and rel >= bar.thumbTop and rel <= bar.thumbTop + bar.thumbSize then
+            grab = rel - bar.thumbTop            -- taken by the thumb: it keeps following the cursor
+        else
+            grab = (bar.thumbSize or 0) / 2      -- taken on the track: the thumb jumps under the cursor
+        end
+        Follow()
+        bar:SetScript("OnUpdate", Follow)
+    end)
+    bar:SetScript("OnMouseUp", Release)
+    bar:SetScript("OnHide", Release)
     return bar
 end
 
@@ -377,7 +415,9 @@ local function Create()
         state.treeOff = math.max(0, state.treeOff - delta)
         Refresh()
     end)
-    f.treeBar = Scrollbar(left, LEFT_W - 6, 0, TREE_ROWS * TREE_H)
+    f.treeBar = Scrollbar(left, LEFT_W - 6, 0, TREE_ROWS * TREE_H, function(n)
+        if n ~= state.treeOff then state.treeOff = n Refresh() end
+    end)
     f.treeRows = {}
     for i = 1, TREE_ROWS do
         local row = CreateFrame("Button", nil, left)
@@ -438,7 +478,9 @@ local function Create()
         state.listOff = math.max(0, state.listOff - delta)
         Refresh()
     end)
-    f.listBar = Scrollbar(right, LIST_W + 5, 0, LIST_ROWS * LIST_H)
+    f.listBar = Scrollbar(right, LIST_W + 5, 0, LIST_ROWS * LIST_H, function(n)
+        if n ~= state.listOff then state.listOff = n Refresh() end
+    end)
     f.empty = right:CreateFontString(nil, "ARTWORK", "GameFontDisable")
     f.empty:SetPoint("CENTER", right, "CENTER", 0, 0)
     f.empty:SetWidth(LIST_W - 60)

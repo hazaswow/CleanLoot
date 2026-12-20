@@ -4,6 +4,8 @@
 
 - The time left of a roll is written on its timer bar (seconds, or minutes and seconds for a long roll), in both skins.
 
+- Loot rolls window: the scrollbars can be dragged with the mouse (or clicked to jump), instead of moving the window.
+
 **A third skin: Compact**
 - A slim row per item: big icon with its item level, the name, the best roll so far, small dice / coin / pass buttons with how many players chose each, and the timer on the right. Only the bar and the name take the colour of the item; the winner is written centred, with a green tick.
 - After Need or Greed the row stays, with your answer lit, and when the roll closes it shows the winner (gold around it when it is you) for about five seconds. Pass closes it at once, as before. Choose it in *Options → General → Roll frame skin*.
