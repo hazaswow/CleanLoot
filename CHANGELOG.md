@@ -1,9 +1,8 @@
 # Changelog
 
-## 1.8.2 (in progress)
+## 1.9.0
 
 - The time left of a roll is written on its timer bar (seconds, or minutes and seconds for a long roll), in both skins.
-
 - Loot rolls window: the scrollbars can be dragged with the mouse (or clicked to jump), instead of moving the window.
 
 **A third skin: Compact**
